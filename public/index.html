@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MediPass – One Patient. One Medical Identity.</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--tx:#0b1f3a;--mut:#5b6b82;--pri:#1457c8;--teal:#0e9aa7;--bd:#e1e7f0;--crit:#c0262d;--high:#d9631e;--mod:#b58a00;--inf:#1457c8}
+@media(prefers-color-scheme:dark){:root{--bg:#0a1424;--card:#111e33;--tx:#e8eef8;--mut:#93a4bd;--bd:#223350;--pri:#5b9bff;--teal:#3cc4d0}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:#0b2a5b;color:#fff;padding:12px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}header b{font-size:18px}header small{opacity:.75}
+nav{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}nav button{background:transparent;color:#fff;border:1px solid #ffffff55;padding:6px 12px;border-radius:20px;cursor:pointer}nav button.on{background:#fff;color:#0b2a5b}
+main{max-width:1150px;margin:0 auto;padding:16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #0b1f3a0d}
+.g{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}.g2{display:grid;gap:8px;grid-template-columns:1fr 1fr}h2,h3{margin:0 0 10px}
+button.b{background:var(--pri);color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:600}button.b.s{background:transparent;color:var(--pri);border:1px solid var(--pri)}button.b.r{background:var(--crit)}
+input,select{padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);max-width:100%;font:inherit}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0 12px}.tabs button{border:0;background:var(--bd);color:var(--tx);padding:6px 11px;border-radius:8px;cursor:pointer}.tabs button.on{background:var(--pri);color:#fff}
+.al{border-left:5px solid;border-radius:8px;padding:9px 12px;margin:7px 0;background:var(--bg)}.Critical{border-color:var(--crit)}.High{border-color:var(--high)}.Moderate{border-color:var(--mod)}.Informational{border-color:var(--inf)}
+.tag{font-size:11px;font-weight:700;text-transform:uppercase}.Critical .tag{color:var(--crit)}.High .tag{color:var(--high)}.Moderate .tag{color:var(--mod)}.Informational .tag{color:var(--inf)}
+.pill{display:inline-block;background:var(--bd);border-radius:12px;padding:2px 9px;margin:2px;font-size:12px}.pill.red{background:var(--crit);color:#fff}.pill i{cursor:pointer;margin-left:6px;font-style:normal}.mut{color:var(--mut)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid var(--bd);vertical-align:top}.sc{overflow-x:auto}
+.tl{border-left:2px solid var(--teal);padding-left:12px;margin-left:6px}.tl div{margin-bottom:10px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0b2a5b;color:#fff;padding:10px 16px;border-radius:10px;z-index:9;max-width:90%}.toast.bad{background:var(--crit)}
+.big{font-size:26px;letter-spacing:4px;font-weight:700}.banner{background:var(--high);color:#fff;padding:8px 12px;border-radius:8px;margin-bottom:10px}
+#reader{width:100%;max-width:340px}.stat{font-size:26px;font-weight:700}
+</style></head><body>
+<header><b>✚ MediPass</b><small>One Patient. One Medical Identity. Complete Medical History.</small><span id="st" style="font-size:12px"></span><nav id="nav"></nav></header>
+<main id="app"></main>
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),v=id=>document.getElementById(id).value;
+const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const d10=s=>String(s||'').slice(0,10);
+let S={tok:sessionStorage.mp_t||'',user:null},V='home',T='Overview',PD=null,REC=null,CODE=sessionStorage.mp_c||'',ST=null,AD=null,SUM=null,ERR='',EM='',socket=null,sc=null,idle,lastP='',lastT=0;
+try{S.user=JSON.parse(sessionStorage.mp_u||'null')}catch{}
+function toast(m,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3800)}
+async function api(m,u,b){const r=await fetch('/api'+u,{method:m,headers:{'Content-Type':'application/json',...(S.tok?{Authorization:'Bearer '+S.tok}:{})},body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch{}
+ if(r.status===401&&S.tok){toast(j.error||'Session expired',1);logout()}if(!r.ok){const e=new Error(j.error||'Request failed');e.data=j;e.status=r.status;throw e}return j}
+const run=async f=>{try{await f()}catch(e){toast(e.message==='Failed to fetch'?'Connection lost – check your internet and retry.':e.message,1)}};
+function logout(){sessionStorage.clear();S={tok:'',user:null};if(socket){socket.disconnect();socket=null}stopCam();PD=REC=ST=AD=SUM=null;CODE='';V='home';render()}
+['click','keydown'].forEach(e=>addEventListener(e,()=>{clearTimeout(idle);if(S.tok)idle=setTimeout(()=>{toast('Logged out after 15 minutes of inactivity',1);logout()},9e5)}));
+const alH=a=>a.map(x=>`<div class="al ${x.severity}"><span class=tag>${x.severity} · ${E(x.title)}</span><div>${E(x.message)}</div></div>`).join('');
+/* ---------- nav / render ---------- */
+function nav(){const u=S.user;$('#nav').innerHTML=!u?'':({patient:[['patient','My record']],doctor:[['doctor','Doctor monitor'],['scanner','Scanner (phone)']],admin:[['admin','Admin']]}[u.role]).map(n=>`<button class="${V===n[0]?'on':''}" onclick="V='${n[0]}';render()">${n[1]}</button>`).join('')+`<button onclick="logout()">Log out (${E(u.name.split(' ')[0])})</button>`}
+function render(){nav();if(V!=='scanner')stopCam();const a=$('#app');if(!S.user){a.innerHTML=V==='reg'?vReg():vLogin();return}
+ a.innerHTML={patient:vPatient,doctor:vDoctor,scanner:vScanner,admin:vAdmin}[V]();
+ if(V==='patient'&&PD){const q=$('#qr');q.innerHTML='';new QRCode(q,{text:PD.qr.token,width:200,height:200})}}
+/* ---------- auth ---------- */
+function vLogin(){return `<div class=card style="max-width:430px;margin:30px auto"><h2>Sign in to MediPass</h2><input id=em placeholder=Email style="width:100%"><br><br><input id=pw type=password placeholder=Password style="width:100%" onkeydown="if(event.key=='Enter')login()"><br><br>
+<button class=b onclick="login()">Sign in</button> <button class="b s" onclick="V='reg';render()">Register as patient</button>
+<p class=mut style="font-size:12px">Fictional demo accounts – Doctor: d1@medipass.demo / Doctor@123 (also d2, d3) · Patient: p1@medipass.demo / Patient@123 (p1–p5) · Admin: admin@medipass.demo / Admin@123</p></div>`}
+function vReg(){return `<div class=card style="max-width:480px;margin:30px auto"><h2>Create patient account</h2><div class=g2><input id=rn placeholder="Full name"><input id=re placeholder=Email><input id=rp type=password placeholder="Password (8+ chars)"><input id=rd type=date title="Date of birth"><select id=rs><option>Male</option><option>Female</option><option>Other</option></select><input id=rb placeholder="Blood group"><input id=rph placeholder="Contact number"><input id=rec placeholder="Emergency contact"></div><br><button class=b onclick="reg()">Register</button> <button class="b s" onclick="V='home';render()">Back</button></div>`}
+const login=()=>run(async()=>{start(await api('POST','/auth/login',{email:v('em'),password:v('pw')}))});
+const reg=()=>run(async()=>{start(await api('POST','/auth/register',{name:v('rn'),email:v('re'),password:v('rp'),dob:v('rd'),sex:v('rs'),blood_group:v('rb'),phone:v('rph'),emergency_contact:v('rec')}))});
+function start(d){S.tok=d.token;S.user=d.user;sessionStorage.mp_t=d.token;sessionStorage.mp_u=JSON.stringify(d.user);enter()}
+async function enter(){const r=S.user.role;V={patient:'patient',doctor:'doctor',admin:'admin'}[r];render();await run(async()=>{if(r==='patient')await loadP();if(r==='doctor'){connect();ST=await api('GET','/doctor/stats');if(CODE)await joinRoom()}if(r==='admin')AD=await api('GET','/admin/overview');render()})}
+/* ---------- patient ---------- */
+async function loadP(){const[rec,perms,log]=await Promise.all([api('GET','/patient/record'),api('GET','/patient/permissions'),api('GET','/patient/access-log')]);
+ const qr=PD&&PD.qr&&new Date(PD.qr.expires_at)>Date.now()+15000?PD.qr:await api('POST','/patient/qr');PD={rec,perms,log,qr}}
+const pa=(path,body,m='POST')=>run(async()=>{await api(m,path,body);await loadP();render()});
+const newQR=()=>run(async()=>{PD.qr=await api('POST','/patient/qr');render()});
+function dlQR(){const c=$('#qr canvas');if(!c)return;const a=document.createElement('a');a.href=c.toDataURL();a.download=PD.rec.profile.pid+'-medipass-qr.png';a.click()}
+const sevOpt=`<option>Critical</option><option selected>High</option><option>Moderate</option>`;
+function vPatient(){if(!PD)return'<div class=card>Loading…</div>';const{rec:r,perms,log,qr}=PD,p=r.profile;
+return `<div class=g><div class=card><h3>MediPass QR card</h3><div id=qr></div><p><b>${p.pid}</b><br><span class=mut>The QR holds only a random token (valid until ${new Date(qr.expires_at).toLocaleTimeString()}). No medical data is inside.</span></p><button class=b onclick="newQR()">New QR</button> <button class="b s" onclick="dlQR()">Download PNG</button></div>
+<div class=card><h3>${E(p.name)}</h3><span class=mut>${p.age??'–'} y · ${E(p.sex)} · DOB ${E(p.dob)}</span>
+<div class=g2 style="margin-top:8px"><input id=pb placeholder="Blood group" value="${E(p.blood_group)}"><input id=pph placeholder=Phone value="${E(p.phone)}"><input id=pe placeholder="Emergency contact" value="${E(p.emergency_contact)}"><input id=ps placeholder="Past surgeries" value="${E(p.surgeries)}"></div>
+<br><button class="b s" onclick="pa('/patient/profile',{blood_group:v('pb'),phone:v('pph'),emergency_contact:v('pe'),surgeries:v('ps')},'PUT')">Save profile</button></div>
+<div class=card><h3>Allergies</h3>${r.allergies.map(a=>`<span class="pill red">${E(a.substance)} – ${E(a.reaction)} (${a.severity})<i onclick="pa('/patient/allergies/${a.id}',null,'DELETE')">✕</i></span>`).join('')||'<span class=mut>None recorded</span>'}
+<div style="margin-top:8px"><input id=an placeholder=Substance size=10> <input id=ar placeholder=Reaction size=10> <select id=asv>${sevOpt}</select> <button class="b s" onclick="pa('/patient/allergies',{substance:v('an'),reaction:v('ar'),severity:v('asv')})">Add</button></div>
+<h3 style="margin-top:14px">Conditions</h3>${r.conditions.map(c=>`<span class=pill>${E(c.name)}<i onclick="pa('/patient/conditions/${c.id}',null,'DELETE')">✕</i></span>`).join('')||'<span class=mut>None recorded</span>'}
+<div style="margin-top:8px"><input id=cn placeholder=Condition size=18> <button class="b s" onclick="pa('/patient/conditions',{name:v('cn')})">Add</button></div></div>
+<div class=card><h3>Current medications</h3>${r.medications.map(m=>`<span class=pill>${E(m.name)} ${E(m.dose)}<i title=Stop onclick="pa('/patient/medications/${m.id}',null,'DELETE')">✕</i></span>`).join('')||'<span class=mut>None</span>'}
+<div style="margin-top:8px"><input id=mn placeholder=Medicine size=10> <input id=md placeholder=Dose size=8> <button class="b s" onclick="pa('/patient/medications',{name:v('mn'),dose:v('md')})">Add</button></div>
+<h3 style="margin-top:14px">Reports</h3><div class=sc><table>${r.labs.map(l=>`<tr><td>${d10(l.at)}</td><td>${E(l.title)}</td><td>${E(l.result)} ${E(l.flag)}</td></tr>`).join('')||'<tr><td class=mut>None</td></tr>'}</table></div>
+<div style="margin-top:8px"><input id=lt placeholder="Report title" size=12> <input id=lr placeholder=Result size=12> <button class="b s" onclick="pa('/patient/labs',{title:v('lt'),result:v('lr')})">Add</button></div></div>
+<div class=card><h3>Previous prescriptions</h3><div class=sc><table>${r.prescriptions.map(x=>`<tr><td>${d10(x.at)}</td><td>${E(x.drug)} ${E(x.dose)}</td><td>${E(x.doctor)}</td></tr>`).join('')||'<tr><td class=mut>None</td></tr>'}</table></div>
+<h3 style="margin-top:14px">Consultations</h3>${r.consultations.map(c=>`<p><b>${d10(c.at)}</b> ${E(c.doctor)}: ${E(c.note)}</p>`).join('')||'<span class=mut>None</span>'}</div>
+<div class=card><h3>Doctor access (consent)</h3><p class=mut>Default: a doctor can open your record only after scanning your QR. “Block” stops them even with a scan.</p>${perms.map(d=>`<div style="margin:6px 0">${E(d.name)} <span class=mut>${E(d.specialty)}</span> <select onchange="pa('/patient/permissions/${d.id}',{granted:this.value===''?null:+this.value},'PUT')"><option value="" ${d.granted==null?'selected':''}>Scan only</option><option value=1 ${d.granted===1?'selected':''}>Always allow</option><option value=0 ${d.granted===0?'selected':''}>Block</option></select></div>`).join('')}
+<h3 style="margin-top:14px">Who accessed my record</h3><div class=sc><table>${log.map(a=>`<tr><td>${new Date(a.at).toLocaleString()}</td><td>${E(a.actor||'You')}</td><td>${E(a.action)}${a.action==='EMERGENCY_ACCESS'?' ⚠ '+E(a.detail):''}</td></tr>`).join('')||'<tr><td class=mut>No access yet</td></tr>'}</table></div></div></div>`}
+/* ---------- doctor ---------- */
+function connect(){if(socket)return;socket=io({auth:{token:S.tok}});const st=t=>{const e=$('#st');if(e)e.textContent=t};
+ socket.on('connect',()=>{st('● live');if(CODE)socket.emit('join',CODE)});socket.on('disconnect',()=>st('● offline – reconnecting'));socket.on('connect_error',()=>st('● offline'));
+ socket.on('patient',({pid})=>{if(pid===lastP&&Date.now()-lastT<3000)return;lastP=pid;lastT=Date.now();V='doctor';openP(pid)})}
+const joinRoom=()=>new Promise(res=>{if(!socket||!CODE)return res();socket.emit('join',CODE,res)});
+const pair=()=>run(async()=>{CODE=(await api('POST','/doctor/pair')).code;sessionStorage.mp_c=CODE;await joinRoom();render()});
+const openP=pid=>run(async()=>{REC=await api('GET','/doctor/patient/'+encodeURIComponent(pid)+'?open=1');REC.pid=pid;T='Overview';SUM=null;ERR='';render();toast('Patient loaded: '+REC.profile.name)});
+async function search(){const pid=v('sid').trim().toUpperCase();try{REC=await api('GET','/doctor/patient/'+encodeURIComponent(pid)+'?open=1');REC.pid=pid;T='Overview';SUM=null;ERR=''}catch(e){ERR=e.message;EM=pid}render()}
+const emerg=()=>run(async()=>{REC=await api('POST','/doctor/emergency',{pid:EM,reason:v('er')});REC.pid=EM;ERR='';T='Overview';render();toast('Emergency access logged (30 min, read-only)')});
+const reload=async()=>{const pid=REC.pid;REC=await api('GET','/doctor/patient/'+pid);REC.pid=pid;ST=await api('GET','/doctor/stats');render()};
+const add=(path,body)=>run(async()=>{await api('POST','/doctor/'+path,{pid:REC.pid,...body});toast('Saved');await reload()});
+const stopMed=id=>run(async()=>{await api('POST','/doctor/medications/'+id+'/stop',{pid:REC.pid});await reload()});
+const summ=()=>run(async()=>{SUM=await api('GET','/doctor/summary/'+REC.pid);render()});
+let tmr;function live(){clearTimeout(tmr);tmr=setTimeout(()=>run(async()=>{const d=v('dg').trim(),e=$('#sf');if(!e)return;if(!d){e.innerHTML='';return}e.innerHTML=alH((await api('POST','/doctor/safety',{pid:REC.pid,drug:d})).alerts)}),300)}
+async function saveRx(ov){try{await api('POST','/doctor/prescriptions',{pid:REC.pid,drug:v('dg'),dose:v('ds'),instructions:v('di'),override_reason:ov?v('ovr'):undefined});toast('Prescription saved to patient record');await reload()}
+ catch(e){if(e.status===409)$('#sf').innerHTML=alH(e.data.alerts)+`<div class="al Critical"><b>Critical alert – clinician override required.</b><br><input id=ovr placeholder="Documented reason (min 10 chars)" style="width:65%"> <button class="b r" onclick="saveRx(1)">Prescribe anyway</button></div>`;else toast(e.message==='Failed to fetch'?'Connection lost':e.message,1)}}
+const TABS=['Overview','Allergies','Medications','Comorbidities','Diagnoses','Prescriptions','Lab reports','Consultations','Timeline'];
+function tabBody(){const r=REC,w=!r.restricted,tb=a=>`<table>${a||'<tr><td class=mut>None recorded</td></tr>'}</table>`;
+ const form=(inner)=>w?`<div style="margin-top:10px">${inner}</div>`:'';
+ switch(T){
+ case'Overview':return `${alH(r.allergies.map(a=>({severity:a.severity==='Critical'?'Critical':'High',title:'Allergy: '+a.substance,message:'Reaction: '+(a.reaction||'unrecorded')})))}${alH(r.conditions.map(c=>({severity:'Informational',title:'Comorbidity',message:c.name})))}
+  <h3 style="margin-top:12px">History summary</h3><button class="b s" onclick="summ()">Generate doctor-friendly summary</button>${SUM?`<p class=mut>Source: ${E(SUM.source)} – summarises stored records only; not a diagnosis or treatment advice.</p><ul>${SUM.lines.map(l=>`<li>${E(l)}</li>`).join('')}</ul>`:''}`;
+ case'Allergies':return r.allergies.map(a=>`<div class="al ${a.severity}"><span class=tag>${a.severity}</span> ${E(a.substance)} – ${E(a.reaction)}</div>`).join('')||'None documented';
+ case'Medications':return tb(r.medications.map(m=>`<tr><td>${E(m.name)}</td><td>${E(m.dose)}</td><td>${w?`<button class="b s" onclick="stopMed(${m.id})">Stop</button>`:''}</td></tr>`).join(''))+(w?`<h3 style="margin-top:12px">Medication history</h3>`+tb(r.medication_history.map(h=>`<tr><td>${d10(h.at)}</td><td>${E(h.name)} ${E(h.dose)}</td><td>${E(h.action)}</td><td>${E(h.doctor)}</td></tr>`).join('')):'');
+ case'Comorbidities':return r.conditions.map(c=>`<span class=pill>${E(c.name)} ${c.since?'('+E(c.since)+')':''}</span>`).join('')||'None documented';
+ case'Diagnoses':return w?tb(r.diagnoses.map(d=>`<tr><td>${d10(d.at)}</td><td>${E(d.text)}</td><td>${E(d.doctor)}</td></tr>`).join(''))+form(`<input id=dx placeholder="New diagnosis" size=40> <button class=b onclick="add('diagnoses',{text:v('dx')})">Add diagnosis</button>`):'<p class=mut>Restricted in emergency access.</p>';
+ case'Prescriptions':return w?tb(r.prescriptions.map(x=>`<tr><td>${d10(x.at)}</td><td>${E(x.drug)} ${E(x.dose)}</td><td>${E(x.instructions)}</td><td>${E(x.doctor)}</td></tr>`).join(''))+`<h3 style="margin-top:14px">New prescription</h3><p class=mut>Relevant conditions: ${r.conditions.map(c=>`<span class=pill>${E(c.name)}</span>`).join('')||'none'} · Allergies: ${r.allergies.map(a=>`<span class="pill red">${E(a.substance)}</span>`).join('')||'none'}</p>
+  <input id=dg placeholder="Drug (e.g. Augmentin)" oninput="live()"> <input id=ds placeholder=Dose size=10> <input id=di placeholder=Instructions size=18> <button class=b onclick="saveRx()">Check &amp; save</button><div id=sf></div>`:'<p class=mut>Restricted in emergency access.</p>';
+ case'Lab reports':return w?tb(r.labs.map(l=>`<tr><td>${d10(l.at)}</td><td>${E(l.title)}</td><td>${E(l.result)}</td><td>${E(l.flag)}</td><td class=mut>${E(l.source)}</td></tr>`).join(''))+form(`<input id=lt placeholder=Test size=12> <input id=lr placeholder=Result size=12> <input id=lf placeholder="Flag (High/Low)" size=10> <button class=b onclick="add('labs',{title:v('lt'),result:v('lr'),flag:v('lf')})">Add report</button>`):'<p class=mut>Restricted in emergency access.</p>';
+ case'Consultations':return w?r.consultations.map(c=>`<p><b>${d10(c.at)}</b> ${E(c.doctor)}: ${E(c.note)}</p>`).join('')+form(`<input id=nt placeholder="Consultation note" size=50> <button class=b onclick="add('consultations',{note:v('nt')})">Save note</button>`):'<p class=mut>Restricted in emergency access.</p>';
+ case'Timeline':if(!w)return'<p class=mut>Restricted.</p>';return `<div class=tl>${[...r.diagnoses.map(x=>[x.at,'Diagnosis: '+x.text]),...r.prescriptions.map(x=>[x.at,'Rx ('+(x.doctor||'')+'): '+x.drug+' '+(x.dose||'')]),...r.labs.map(x=>[x.at,'Lab: '+x.title+' '+(x.result||'')]),...r.consultations.map(x=>[x.at,'Consult ('+(x.doctor||'')+'): '+x.note])].sort((a,b)=>String(b[0]).localeCompare(String(a[0]))).map(e=>`<div><b>${d10(e[0])}</b><br>${E(e[1])}</div>`).join('')}</div>`}}
+function vDoctor(){const top=`<div class=card><b>${E(S.user.name)}</b> &nbsp; <button class=b onclick="pair()">${CODE?'New':'Create'} pairing session</button> ${CODE?`Pairing code <span class=big>${CODE}</span>`:''} &nbsp; <input id=sid placeholder="Search patient ID (MP-1001)" size=20 onkeydown="if(event.key=='Enter')search()"> <button class="b s" onclick="search()">Open</button></div>`;
+ const err=ERR?`<div class="card"><div class="al Critical">${E(ERR)}</div><b>Emergency access</b> <span class=mut>(read-only: allergies, conditions, medications; logged and visible to the patient)</span><br><br><input id=er placeholder="Justification (required)" size=40> <button class="b r" onclick="emerg()">Request emergency access</button></div>`:'';
+ if(!REC)return top+err+`<div class=card style="text-align:center;padding:36px"><h2>Waiting for patient scan…</h2><p class=mut>${CODE?'On your phone open this site → Scanner tab → enter code <b>'+CODE+'</b> → scan the patient QR.':'Create a pairing session, then pair your phone.'}</p></div>`+
+ (ST?`<div class=g><div class=card><div class=stat>${ST.patients}</div>patients seen</div><div class=card><div class=stat>${ST.consultations}</div>consultations</div><div class=card><div class=stat>${ST.prescriptions}</div>prescriptions</div></div><div class=card><h3>Recent consultations</h3><div class=sc><table>${ST.recent.map(x=>`<tr><td>${d10(x.at)}</td><td>${E(x.name)} (${x.pid})</td><td>${E(x.note)}</td></tr>`).join('')||'<tr><td class=mut>None yet</td></tr>'}</table></div></div>`:'');
+ const p=REC.profile;return top+err+`<div class=card>${REC.restricted?'<div class=banner>EMERGENCY ACCESS – restricted read-only view, logged.</div>':''}<h2>${E(p.name)} <span class=mut style="font-size:13px">${p.pid} · ${p.age??'–'}y ${E(p.sex)} · ${E(p.blood_group)}</span></h2>${REC.allergies.map(a=>`<span class="pill red">⚠ ${E(a.substance)}</span>`).join('')}${REC.conditions.map(c=>`<span class=pill>${E(c.name)}</span>`).join('')}
+ <div class=tabs>${TABS.map(t=>`<button class="${t===T?'on':''}" onclick="T='${t}';render()">${t}</button>`).join('')}</div>${tabBody()}</div>`}
+/* ---------- phone scanner ---------- */
+function vScanner(){return `<div class=card style="max-width:430px;margin:auto"><h3>Smartphone scanner</h3><p class=mut>Signed in as ${E(S.user.name)}. Enter the pairing code shown on the doctor's monitor, then scan the patient's QR card.</p><input id=pc inputmode=numeric maxlength=6 placeholder="6-digit pairing code" value="${E(CODE)}"><br><br><div id=reader></div><button class=b onclick="startCam()">Start camera</button> <button class="b s" onclick="stopCam()">Stop</button>
+<p class=mut>No camera? Paste the token:</p><input id=mt placeholder="MEDIPASS:…"> <button class="b s" onclick="handle(v('mt'))">Submit</button><div id=sm style="margin-top:10px;font-weight:600"></div></div>`}
+const sm=(m,bad)=>{const e=$('#sm');if(e){e.textContent=m;e.style.color=bad?'var(--crit)':'var(--teal)'}};
+function startCam(){if(!window.Html5Qrcode)return sm('✖ Scanner library failed to load.',1);stopCam();sc=new Html5Qrcode('reader');sc.start({facingMode:'environment'},{fps:10,qrbox:220},t=>handle(t),()=>{}).catch(e=>sm('✖ Camera unavailable ('+e+'). Needs HTTPS (or localhost) and camera permission.',1))}
+function stopCam(){if(sc){sc.stop().catch(()=>{});sc=null}}
+let lastS='',lastST=0;
+async function handle(t){t=String(t).trim();if(t===lastS&&Date.now()-lastST<3000)return;lastS=t;lastST=Date.now();const code=v('pc').trim();
+ if(!/^\d{6}$/.test(code))return sm('✖ Enter the 6-digit pairing code first.',1);if(!t.startsWith('MEDIPASS:'))return sm('✖ Invalid QR code – not a MediPass card.',1);
+ try{const r=await api('POST','/doctor/scan',{code,token:t});sm('✔ Scanned '+r.name+' ('+r.pid+') – opening on the doctor monitor.');navigator.vibrate&&navigator.vibrate(120)}catch(e){sm('✖ '+(e.message==='Failed to fetch'?'No connection – check internet.':e.message),1)}}
+/* ---------- admin ---------- */
+const adm=(p,b,m)=>run(async()=>{await api('POST','/admin/'+p,b);AD=await api('GET','/admin/overview');render();toast('Done')});
+function vAdmin(){if(!AD)return'<div class=card>Loading…</div>';const c=AD.counts;
+ return `<div class=g>${Object.entries(c).map(([k,n])=>`<div class=card><div class=stat>${n}</div>${k}</div>`).join('')}</div>
+ <div class=g><div class=card><h3>Add doctor</h3><div class=g2><input id=an1 placeholder=Name><input id=ae placeholder=Email><input id=ap type=password placeholder="Password (8+)"><input id=ar1 placeholder="Reg. no."><input id=asp placeholder=Specialty><input id=ah placeholder=Hospital></div><br><button class=b onclick="adm('doctors',{name:v('an1'),email:v('ae'),password:v('ap'),reg_no:v('ar1'),specialty:v('asp'),hospital:v('ah')})">Create doctor</button>
+ <h3 style="margin-top:16px">Demo data</h3><button class="b r" onclick="if(confirm('Wipe ALL data and restore the fictional demo set?'))adm('reseed',{}).then(()=>setTimeout(logout,500))">Reset demo data</button></div>
+ <div class=card><h3>Accounts</h3><div class=sc><table>${AD.users.map(u=>`<tr><td>${E(u.name)}</td><td>${E(u.email)}</td><td>${u.role}</td></tr>`).join('')}</table></div></div></div>
+ <div class=card><h3>System activity & audit log</h3><div class=sc><table>${AD.audit.map(a=>`<tr><td>${new Date(a.at).toLocaleString()}</td><td>${E(a.actor||'–')}</td><td>${E(a.action)}</td><td>${E(a.pid||'')}</td><td class=mut>${E(a.detail)}</td></tr>`).join('')}</table></div></div>`}
+if(S.tok){api('GET','/me').then(u=>{S.user=u;enter()}).catch(()=>logout())}else render();
+</script></body></html>
